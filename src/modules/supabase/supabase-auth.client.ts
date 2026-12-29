@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 
 import { AUTH_ERROR, COMMON_ERROR, CONFIG_NAMESPACE, ERROR_CODE } from '../../common/constants';
 import { BusinessException } from '../../common/exceptions/business.exception';
+import { collapseWhitespace } from '../../common/utils';
 import { AppConfig, SupabaseConfig } from '../../config/configuration';
 import { AuthMailKind, MailService } from '../mail/mail.service';
 
@@ -153,7 +154,13 @@ export class SupabaseAuthClient {
    * Supabase's: its tokens expire, and this one must not.
    */
   async inviteUser(email: string, name: string, inviteToken: string): Promise<SupabaseAuthUser> {
-    const { user } = await this.generateLink('invite', email, { name });
+    // Pronttera Connect names its own profile from first_name and last_name.
+    const [firstName, ...rest] = collapseWhitespace(name).split(' ');
+    const { user } = await this.generateLink('invite', email, {
+      name,
+      first_name: firstName,
+      last_name: rest.join(' '),
+    });
     try {
       await this.sendInviteEmail(email, name, inviteToken);
     } catch (error) {

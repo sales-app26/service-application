@@ -74,7 +74,7 @@ export class UsersController {
     description: [
       'Super Admin creates moderators and sales persons; a moderator creates sales persons. The person receives an email to set a password.',
       '',
-      'An email held by an **active** user → `409 CONFLICT`. Held by a **deactivated** user → `409 USER_DEACTIVATED_EXISTS` with `details.userId`, so the screen can offer to reactivate instead.',
+      'An email held by an **active** user → `409 CONFLICT`. Held by a **deactivated** user → `409 USER_DEACTIVATED_EXISTS` with `details.userId`, so the screen can offer to reactivate instead. Held by a **Pronttera Connect** account → a Super Admin adds that account to Sales, with no invite (`invitePending` is false).',
     ].join('\n'),
   })
   @ApiCreatedEnvelope(UserDto)
@@ -119,7 +119,7 @@ export class UsersController {
   @ApiOperation({
     summary: 'Delete a user (Super Admin)',
     description:
-      'Cannot be undone. Their leads move to `transferToId` (required if they own any) as approved transfers; their pending transfers are rejected and memberships end. Their login is removed and their name, email and phone erased; the visits and follow-ups they logged stay, shown as "Deleted user". The email can be used for a new account.',
+      'Cannot be undone. Their leads move to `transferToId` (required if they own any) as approved transfers; their pending transfers are rejected and memberships end. Their login is removed (kept if they have a Pronttera Connect profile) and their name, email and phone erased; the visits and follow-ups they logged stay, shown as "Deleted user". The email can be used for a new account.',
   })
   remove(
     @CurrentUser() actor: AuthenticatedUser,

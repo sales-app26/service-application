@@ -88,6 +88,12 @@ export const USER_ERROR = {
   EMAIL_EXISTS_DEACTIVATED:
     'This email belongs to someone who left the team. Bring them back to the team instead of adding them again.',
   EMAIL_IN_AUTH: 'This email is already used to sign in elsewhere. Contact support to link it.',
+  EMAIL_IN_CONNECT:
+    'This person already has a Pronttera Connect account, so only the sales head can add them.',
+  DEACTIVATED_IN_CONNECT:
+    'This person was deactivated in Pronttera Connect. Ask a Connect admin to reactivate them first.',
+  LOGIN_MANAGED_IN_CONNECT:
+    'This person’s sign-in belongs to Pronttera Connect. They can use “Forgot password”, or ask a Connect admin.',
   MODERATOR_CREATES_SALES_ONLY: 'Sales managers can add only sales reps.',
   CANNOT_CREATE_SUPER_ADMIN: 'A sales head can’t be added from the app.',
   NOT_MANAGEABLE: 'You can manage only sales reps you added or who share a campaign with you.',

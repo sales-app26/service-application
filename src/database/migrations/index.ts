@@ -13,6 +13,7 @@ import { UnassignedLeads1792396800000 } from './1792396800000-UnassignedLeads';
 import { LeadPhoneOptional1792483200000 } from './1792483200000-LeadPhoneOptional';
 import { InviteLinks1792569600000 } from './1792569600000-InviteLinks';
 import { CallsAndReminders1792656000000 } from './1792656000000-CallsAndReminders';
+import { ConnectProfileSync1792742400000 } from './1792742400000-ConnectProfileSync';
 
 /** Every migration, in the order they apply. */
 export const MIGRATIONS = [
@@ -31,4 +32,5 @@ export const MIGRATIONS = [
   LeadPhoneOptional1792483200000,
   InviteLinks1792569600000,
   CallsAndReminders1792656000000,
+  ConnectProfileSync1792742400000,
 ];

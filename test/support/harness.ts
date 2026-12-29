@@ -65,6 +65,7 @@ export const startHarness = async (): Promise<Harness> => {
     '13_lead_phone_optional.sql',
     '14_invite_links.sql',
     '15_calls_and_reminders.sql',
+    '16_connect_profile_sync.sql',
   ]) {
     await db.exec(readFileSync(join(__dirname, '../../src/database/sql', file), 'utf8'));
   }

@@ -39,6 +39,10 @@ export class FakeSupabase {
    * installs one). Answers whether this change may go ahead.
    */
   passwordGuard: ((userId: string) => Promise<boolean>) | null = null;
+  /** Stands in for Connect's trigger that makes a profile for every new login. */
+  onUserCreated:
+    ((user: { id: string; email: string }, data: Record<string, string>) => Promise<void>) | null =
+    null;
 
   constructor(
     private readonly jwtSecret: string,
@@ -177,7 +181,11 @@ export class FakeSupabase {
 
     // Supabase only mints the one-time token; Brevo (above) does the sending.
     if (req.method === 'POST' && path === '/admin/generate_link') {
-      const { email, type } = json() as { email: string; type: 'invite' | 'recovery' };
+      const { email, type, data } = json() as {
+        email: string;
+        type: 'invite' | 'recovery';
+        data?: Record<string, string>;
+      };
       const existing = [...this.users.values()].find((user) => user.email === email);
       if (type === 'invite') {
         if (existing) {
@@ -190,6 +198,7 @@ export class FakeSupabase {
         this.users.set(user.id, user);
         this.unconfirmed.add(user.id);
         this.invites.push(email);
+        await this.onUserCreated?.(user, data ?? {});
         return send(res, 200, { id: user.id, email, hashed_token: this.mint(user.id) });
       }
       if (!existing) return send(res, 404, { error_code: 'user_not_found', msg: 'User not found' });

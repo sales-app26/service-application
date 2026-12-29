@@ -43,6 +43,7 @@ import {
   UpdateUserDto,
   UserDto,
 } from './dto/user.dto';
+import { ConnectProfilesService, isSalesOnly } from './connect-profiles.service';
 
 /**
  * Moderators and sales persons (PRD §5.2).
@@ -51,7 +52,8 @@ import {
  * the `users` row are created together; if the row fails to save, the login
  * is deleted again so no half-made account is left behind. Users are
  * deactivated and reactivated; a Super Admin can also delete one, which
- * anonymises the row (history stays) and removes the login.
+ * anonymises the row (history stays) and removes the login, unless the
+ * person has a Pronttera Connect profile, which shares that login.
  */
 @Injectable()
 export class UsersService {
@@ -64,6 +66,7 @@ export class UsersService {
     private readonly authClient: SupabaseAuthClient,
     private readonly transferRejections: TransferRejectionsService,
     private readonly leaves: LeaveLookupService,
+    private readonly connect: ConnectProfilesService,
   ) {}
 
   // -------------------------------------------------------------------- reads
@@ -186,7 +189,7 @@ export class UsersService {
       ({ id: authUserId } = await this.authClient.inviteUser(dto.email, dto.name, inviteToken));
     } catch (error) {
       if (error instanceof SupabaseCallError && error.failure === SupabaseFailure.EMAIL_EXISTS) {
-        throw new ConflictBusinessException(USER_ERROR.EMAIL_IN_AUTH);
+        return this.linkConnectPerson(actor, dto, phone);
       }
       throw SupabaseAuthClient.toBusinessException(error);
     }
@@ -214,6 +217,52 @@ export class UsersService {
       await this.authClient.deleteUserAsAdmin(authUserId);
       throw error;
     }
+  }
+
+  /**
+   * The email already signs in to Pronttera Connect: give that login a Sales account
+   * instead of a second one. No invite, they have a way in already. Super Admin only,
+   * because it opens Sales to any Connect account. Their Connect name is kept.
+   */
+  private async linkConnectPerson(
+    actor: AuthenticatedUser,
+    dto: CreateUserDto,
+    phone: string | null,
+  ): Promise<UserDto> {
+    const profile = await this.connect.findByEmail(dto.email);
+    if (!profile) throw new ConflictBusinessException(USER_ERROR.EMAIL_IN_AUTH);
+    if (!this.access.isSuperAdmin(actor)) {
+      throw new ForbiddenBusinessException(USER_ERROR.EMAIL_IN_CONNECT);
+    }
+    if (profile.deactivatedAt) {
+      throw new ConflictBusinessException(USER_ERROR.DEACTIVATED_IN_CONNECT);
+    }
+
+    // Someone deleted from Sales earlier keeps their row, so it is brought back.
+    const earlier = await this.users.findOne({ where: { id: profile.userId } });
+    if (earlier && !earlier.deletedAt) {
+      throw new ConflictBusinessException(USER_ERROR.EMAIL_EXISTS);
+    }
+
+    const connectPhone = profile.phone ? normaliseIndianMobile(profile.phone) : null;
+    const saved = await this.users.save(
+      this.users.create({
+        ...earlier,
+        id: profile.userId,
+        name: profile.name && profile.name !== 'New User' ? profile.name : dto.name,
+        email: dto.email,
+        phone: phone ?? connectPhone,
+        role: dto.role,
+        isActive: true,
+        createdBy: actor.id,
+        inviteTokenHash: null,
+        deletedAt: null,
+        workType:
+          dto.workType ?? (dto.role === UserRole.SALES_PERSON ? WorkType.FIELD : WorkType.BOTH),
+      }),
+    );
+    this.logger.log(`Connect account ${saved.id} added to Sales by ${actor.id}`);
+    return UserDto.from(saved, true);
   }
 
   async update(actor: AuthenticatedUser, userId: string, dto: UpdateUserDto): Promise<UserDto> {
@@ -264,6 +313,10 @@ export class UsersService {
     if (user.isActive) {
       throw new ConflictBusinessException(USER_ERROR.ALREADY_ACTIVE);
     }
+    // Connect blocks the shared login itself; only a Connect admin can lift that.
+    if ((await this.connect.findById(user.id))?.deactivatedAt) {
+      throw new ConflictBusinessException(USER_ERROR.DEACTIVATED_IN_CONNECT);
+    }
 
     user.isActive = true;
     return this.toDto(await this.users.save(user), true);
@@ -301,6 +354,7 @@ export class UsersService {
     if (user.email === dto.email) {
       throw new ConflictBusinessException(USER_ERROR.SAME_EMAIL);
     }
+    await this.assertLoginIsOurs(user.id);
     await this.assertEmailFree(dto.email);
 
     try {
@@ -326,6 +380,7 @@ export class UsersService {
     // The link signs whoever opens it in as this person: account-wide, like deactivation.
     const user = await this.findManageableOrFail(actor, userId, { account: true });
     if (!user.isActive) throw new ConflictBusinessException(USER_ERROR.RESET_LINK_INACTIVE);
+    await this.assertLoginIsOurs(user.id);
     try {
       const link = await this.authClient.createRecoveryLink(user.email);
       this.logger.log(`Reset link for ${user.id} created by ${actor.id}`);
@@ -379,8 +434,9 @@ export class UsersService {
    * Super Admin only. Their live leads (in every project) go to `transferToId`, as
    * approved transfers; pending transfers involving them are rejected; their
    * memberships end. The row stays for the history they logged, anonymised to
-   * "Deleted user" with a placeholder email (so the real one can be reused), and
-   * the Supabase login is removed.
+   * "Deleted user" with a placeholder email (so the real one can be reused). The
+   * Supabase login is removed only if Pronttera Connect has no profile on it:
+   * deleting the login would delete their Connect profile and leave history too.
    */
   async remove(
     actor: AuthenticatedUser,
@@ -472,7 +528,9 @@ export class UsersService {
 
     // After the commit: the row already can't sign in, so a failure here only leaves
     // an orphaned login, which is logged.
-    await this.authClient.deleteUserAsAdmin(user.id);
+    if (!(await this.connect.findById(user.id))) {
+      await this.authClient.deleteUserAsAdmin(user.id);
+    }
     this.logger.log(`User ${user.id} deleted by ${actor.id}; ${leadsMoved} leads moved`);
     return { leadsMoved };
   }
@@ -489,6 +547,17 @@ export class UsersService {
       ? await this.leaves.onLeave([user.id])
       : new Map<string, LeaveSpanDto>();
     return UserDto.from(user, canManage, canManageAccount, onLeave.get(user.id) ?? null);
+  }
+
+  /**
+   * A reset link or a new email hands over the whole login, Connect included. So not
+   * for someone whose Connect job isn't Sales: it could be a Connect admin's account.
+   */
+  private async assertLoginIsOurs(userId: string): Promise<void> {
+    const profile = await this.connect.findById(userId);
+    if (profile && !isSalesOnly(profile)) {
+      throw new ForbiddenBusinessException(USER_ERROR.LOGIN_MANAGED_IN_CONNECT);
+    }
   }
 
   async findOrFail(userId: string): Promise<User> {

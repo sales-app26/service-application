@@ -46,6 +46,8 @@ export const SQL_FILE = {
   INVITE_LINKS_DOWN: '14_invite_links_down.sql',
   CALLS_AND_REMINDERS: '15_calls_and_reminders.sql',
   CALLS_AND_REMINDERS_DOWN: '15_calls_and_reminders_down.sql',
+  CONNECT_PROFILE_SYNC: '16_connect_profile_sync.sql',
+  CONNECT_PROFILE_SYNC_DOWN: '16_connect_profile_sync_down.sql',
 } as const;
 
 export const readSqlFile = (fileName: string): string =>
